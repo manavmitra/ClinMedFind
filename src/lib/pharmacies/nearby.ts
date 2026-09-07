@@ -57,7 +57,21 @@ export async function findPharmaciesNearOrigin(
     throw new Error("Unable to search stores. Please try again.");
   }
 
-  const nearbyZips = (zipRows as ZipRow[])
+  const effectiveZipRows: ZipRow[] =
+    (zipRows as ZipRow[])?.length > 0
+      ? (zipRows as ZipRow[])
+      : origin.zip
+        ? [
+            {
+              zip: origin.zip,
+              city: origin.city ?? "",
+              state: origin.state ?? "",
+              latitude: origin.latitude,
+              longitude: origin.longitude,
+            },
+          ]
+        : [];
+  const nearbyZips = effectiveZipRows
     .map((z) => ({
       ...z,
       distance: haversineMiles(
@@ -72,7 +86,7 @@ export async function findPharmaciesNearOrigin(
     .slice(0, MAX_ZIPS_TO_QUERY);
 
   const zipCoords = new Map(
-    (zipRows as ZipRow[]).map((z) => [
+    effectiveZipRows.map((z) => [
       z.zip,
       { lat: z.latitude, lon: z.longitude },
     ])
@@ -86,7 +100,7 @@ export async function findPharmaciesNearOrigin(
   };
 
   const zipList = nearbyZips.map((z) => z.zip);
-  const statesInRadius = [...new Set((zipRows as ZipRow[]).map((z) => z.state))];
+  const statesInRadius = [...new Set(effectiveZipRows.map((z) => z.state))];
   const originZip =
     origin.zip ?? (await nearestZipForCoords(supabase, origin.latitude, origin.longitude)) ?? zipList[0] ?? "00000";
 

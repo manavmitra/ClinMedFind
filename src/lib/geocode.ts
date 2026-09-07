@@ -116,6 +116,50 @@ export async function geocodeAddress(
   return geocodeWithNominatim(trimmed);
 }
 
+/** Resolve a 5-digit US ZIP to coordinates when the zip_codes table is unavailable. */
+export async function geocodeZip(zip: string): Promise<GeocodeResult | null> {
+  const zip5 = zip.replace(/\D/g, "").slice(0, 5);
+  if (zip5.length !== 5) return null;
+
+  const key =
+    process.env.GOOGLE_MAPS_API_KEY ?? process.env.GOOGLE_PLACES_API_KEY;
+  if (key) {
+    const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+    url.searchParams.set("components", `postal_code:${zip5}|country:US`);
+    url.searchParams.set("key", key);
+
+    const res = await fetch(url.toString(), { next: { revalidate: 86400 } });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        results?: Array<{
+          formatted_address: string;
+          geometry: { location: { lat: number; lng: number } };
+          address_components: Array<{ types: string[]; short_name: string }>;
+        }>;
+      };
+      const result = data.results?.[0];
+      if (result) {
+        let city: string | null = null;
+        let state: string | null = null;
+        for (const c of result.address_components) {
+          if (c.types.includes("locality")) city = c.short_name;
+          if (c.types.includes("administrative_area_level_1")) state = c.short_name;
+        }
+        return {
+          latitude: result.geometry.location.lat,
+          longitude: result.geometry.location.lng,
+          label: result.formatted_address,
+          city,
+          state,
+          zip: zip5,
+        };
+      }
+    }
+  }
+
+  return geocodeWithNominatim(`${zip5}, USA`);
+}
+
 export async function reverseGeocode(
   latitude: number,
   longitude: number

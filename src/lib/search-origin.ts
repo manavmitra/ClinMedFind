@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   geocodeAddress,
+  geocodeZip,
   isValidUsCoordinates,
   reverseGeocode,
   type GeocodeResult,
@@ -66,24 +67,41 @@ export async function resolveSearchOrigin(
       .from("zip_codes")
       .select("zip, city, state, latitude, longitude")
       .eq("zip", zip)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (!error && data) {
       return {
-        error:
-          "ZIP code not found. Please enter a valid US ZIP code (including territories).",
+        origin: {
+          latitude: data.latitude,
+          longitude: data.longitude,
+          zip: data.zip,
+          city: data.city,
+          state: data.state,
+          label: `${data.city}, ${data.state} ${data.zip}`,
+        },
+      };
+    }
+
+    const geo = await geocodeZip(zip);
+    if (geo && isValidUsCoordinates(geo.latitude, geo.longitude)) {
+      const city = geo.city ?? null;
+      const state = geo.state ?? null;
+      return {
+        origin: {
+          latitude: geo.latitude,
+          longitude: geo.longitude,
+          zip,
+          city,
+          state,
+          label:
+            city && state ? `${city}, ${state} ${zip}` : geo.label || zip,
+        },
       };
     }
 
     return {
-      origin: {
-        latitude: data.latitude,
-        longitude: data.longitude,
-        zip: data.zip,
-        city: data.city,
-        state: data.state,
-        label: `${data.city}, ${data.state} ${data.zip}`,
-      },
+      error:
+        "ZIP code not found. Please enter a valid US ZIP code (including territories).",
     };
   }
 
